@@ -1,63 +1,65 @@
-# Arquitetura — Repository Watcher
+# Repository Watcher Architecture
 
-## 1. Objetivo
+## 1. Purpose
 
-O Repository Watcher é um aplicativo desktop Windows para manter uma lista persistente de repositórios GitHub, clonar projetos para diretórios escolhidos e identificar novas releases e commits remotos.
+Repository Watcher is a Windows desktop application for keeping a persistent list of GitHub repositories, cloning projects into selected directories, and detecting upstream releases and commits.
 
-O produto separa três conceitos:
+The application separates three concepts:
 
-1. **Cadastro remoto:** metadados e estado de um repositório no GitHub.
-2. **Clone local:** cópia Git que existe em uma pasta do computador.
-3. **Versão distribuída:** release publicada pelo projeto, que pode ou não corresponder ao código-fonte local.
+1. **Remote registration:** repository metadata and status on GitHub.
+2. **Local clone:** a Git working copy stored on the user's computer.
+3. **Published version:** a release published by the project, which may not correspond to the local source code.
 
-Uma tag ou um commit novo não é tratado automaticamente como um instalador disponível.
+A new tag or commit is not automatically treated as an available installer.
 
-## 2. Stack
+## 2. Technology stack
 
-| Camada | Tecnologia | Responsabilidade |
+| Layer | Technology | Responsibility |
 |---|---|---|
-| Desktop | Tauri 2 | Janela, bandeja, permissões e integração nativa |
-| UI | React + TypeScript | Painéis, formulários e experiência do usuário |
-| Build frontend | Vite | Desenvolvimento e bundle web |
-| Estilo | Tailwind CSS + CSS | Design system GitHub Dark |
-| Backend | Rust | Operações locais e integração de sistema |
-| Git | libgit2 (`git2`) | Clone, fetch, status, commits e fast-forward |
-| HTTP | reqwest | GitHub REST API |
-| Banco | SQLite | Repositórios, configurações, eventos e migrações |
-| Credenciais | Windows Credential Manager (`keyring`) | Token GitHub privado |
+| Desktop runtime | Tauri 2 | Window, tray, permissions, and native integration |
+| UI | React + TypeScript | Views, forms, and user experience |
+| Frontend build | Vite | Development server and web bundle |
+| Styling | Tailwind CSS + CSS | GitHub Dark design system |
+| Backend | Rust | Local operations and system integration |
+| Git | libgit2 (`git2`) | Clone, fetch, status, commits, and fast-forward |
+| HTTP | `reqwest` | GitHub REST API |
+| Database | SQLite | Repositories, settings, events, and migrations |
+| Credentials | Windows Credential Manager (`keyring`) | GitHub token storage |
 
-## 3. Limites de responsabilidade
+Vite targets Chrome 105 for Windows builds (WebView2) and Safari 13 for other targets. Debug builds can disable minification and generate source maps.
+
+## 3. Responsibility boundaries
 
 ### Frontend
 
-- Renderiza o estado persistido.
-- Solicita operações nativas por comandos Tauri.
-- Não executa comandos shell arbitrários.
-- Não guarda o token GitHub em localStorage ou no SQLite.
-- Solicita confirmação antes de remover um cadastro ou aplicar atualização.
+- Renders persisted application state.
+- Requests native operations through Tauri commands.
+- Does not execute arbitrary shell commands.
+- Does not store the GitHub token in `localStorage` or SQLite.
+- Requests confirmation before removing a registration or applying an update.
 
-### Backend Rust
+### Rust backend
 
-- Valida URLs GitHub.
-- Consulta a API do GitHub.
-- Clona e faz fetch usando libgit2.
-- Calcula o tamanho de diretórios sem seguir links simbólicos.
-- Detecta versões em manifests conhecidos.
-- Executa fast-forward somente quando a árvore de trabalho está limpa e a branch local não tem commits exclusivos.
-- Guarda tokens no Credential Manager do Windows.
+- Validates GitHub URLs.
+- Queries the GitHub API.
+- Clones and fetches repositories through libgit2.
+- Calculates directory size without following symbolic links.
+- Detects versions in known project manifests.
+- Performs a fast-forward only when the working tree is clean and the local branch has no commits that are absent from the remote.
+- Stores tokens in Windows Credential Manager.
 
 ### SQLite
 
-O banco local é carregado por `tauri-plugin-sql` e evolui por migrações numeradas. O arquivo é criado no diretório de dados do aplicativo gerenciado pelo plugin.
+The local database is managed by `tauri-plugin-sql` and upgraded through numbered migrations. The plugin creates the database in the application's data directory.
 
-Tabelas principais:
+Main tables:
 
-- `repositories`: cadastro, localização, versão, commits e estado de sincronização.
-- `repository_events`: eventos detectados com chave única para idempotência.
-- `settings`: preferências não secretas, como diretório padrão.
-- `schema_migrations`: controle de versão do schema.
+- `repositories`: registrations, local paths, versions, commits, and synchronization state.
+- `repository_events`: detected events with a unique key for idempotency.
+- `settings`: non-secret preferences such as the default directory.
+- `schema_migrations`: database schema version tracking.
 
-## 4. Fluxo de cadastro
+## 4. Repository registration flow
 
 ```mermaid
 sequenceDiagram
@@ -68,96 +70,96 @@ sequenceDiagram
     participant Git as libgit2
     participant DB as SQLite
 
-    User->>UI: Cola URL do repositório
+    User->>UI: Paste repository URL
     UI->>Native: get_repository_info(url)
-    Native->>Native: Valida host, owner e repo
+    Native->>Native: Validate host, owner, and repository
     Native->>GH: GET /repos/{owner}/{repo}
-    GH-->>Native: Metadados e branch padrão
+    GH-->>Native: Metadata and default branch
     Native-->>UI: RepositoryInfo
     UI->>Native: get_latest_commit + get_latest_release
-    Native->>GH: Consultas REST
-    GH-->>Native: Commit e release (se existir)
-    Native-->>UI: Snapshot remoto
-    opt Clonar agora
-        UI->>Native: clone_repository(url, destino)
-        Native->>Git: Clone HTTPS
-        Git-->>Native: Clone concluído
-        Native-->>UI: Caminho e HEAD local
+    Native->>GH: REST API requests
+    GH-->>Native: Commit and release, if available
+    Native-->>UI: Remote snapshot
+    opt Clone now
+        UI->>Native: clone_repository(url, destination)
+        Native->>Git: Clone over HTTPS
+        Git-->>Native: Clone completed
+        Native-->>UI: Local path and HEAD
     end
-    UI->>DB: Persiste cadastro e snapshot inicial
-    DB-->>UI: Cadastro salvo
+    UI->>DB: Save registration and initial snapshot
+    DB-->>UI: Registration saved
 ```
 
-O snapshot inicial é gravado sem criar evento de atualização. Assim, o usuário não recebe um alerta de novidade para o estado que já existia no momento do cadastro.
+The initial snapshot is saved without creating an update event. Users are therefore not alerted about changes that already existed when they registered the repository.
 
-## 5. Monitoramento
+## 5. Monitoring
 
-- O frontend agenda uma verificação periódica enquanto o processo está ativo.
-- A frequência padrão por repositório é de cinco minutos.
-- O timer acorda a cada minuto e verifica quais repositórios já venceram seu intervalo.
-- Repositórios pausados são ignorados.
-- Consultas REST obtêm o commit mais recente da branch monitorada e a última release.
-- Clones locais fazem `fetch` para calcular `ahead`, `behind` e alterações de working tree.
-- Eventos usam `event_key` único para evitar duplicidade.
-- A janela pode ser ocultada na bandeja; o processo e o timer continuam ativos.
+- The frontend schedules periodic checks while the application process is running.
+- The default polling interval is five minutes per repository.
+- A timer wakes every minute and checks which repositories are due.
+- Paused repositories are skipped.
+- REST API requests retrieve the latest commit on the monitored branch and the latest release.
+- Local clones fetch from their remote to calculate `ahead`, `behind`, and working-tree changes.
+- A unique `event_key` prevents duplicate events.
+- The window can be hidden to the system tray; the process and timer continue running.
 
-O MVP utiliza polling. Não depende de webhooks instalados em cada repositório.
+The MVP uses polling and does not depend on webhooks installed in each repository.
 
-## 6. Estratégia de atualização segura
+## 6. Safe update strategy
 
-A ação Atualizar não equivale a um `git pull` irrestrito.
+The Update action is not an unrestricted `git pull`:
 
-1. Faz fetch do remoto.
-2. Conta alterações locais e commits exclusivos locais.
-3. Bloqueia a operação se houver alterações não commitadas.
-4. Bloqueia a operação se a branch local tiver commits que não existem no remoto.
-5. Se a branch estiver apenas atrás, avança a referência local para o commit remoto e executa checkout seguro.
-6. Se não houver commits pendentes, não modifica a pasta.
+1. Fetch from the remote.
+2. Count local changes and commits that exist only in the local branch.
+3. Block the operation if there are uncommitted changes.
+4. Block the operation if the local branch has commits that are absent from the remote.
+5. If the branch is only behind, move the local reference to the remote commit and perform a safe checkout.
+6. If there are no pending commits, leave the directory unchanged.
 
-Esse fluxo reduz o risco de sobrescrever trabalho local. Ainda assim, backups são recomendados antes de operações Git relevantes.
+This flow reduces the risk of overwriting local work. Backups are still recommended before significant Git operations.
 
-## 7. Detecção de versão
+## 7. Version detection
 
-A detecção procura, nesta ordem:
+Version detection checks the following sources in order:
 
-1. `package.json` → `version`.
-2. `Cargo.toml` → `[package].version`.
-3. `pyproject.toml` → `[project].version`.
+1. `package.json` -> `version`.
+2. `Cargo.toml` -> `[package].version`.
+3. `pyproject.toml` -> `[project].version`.
 4. `VERSION`.
 5. `version.txt`.
 
-A comparação SemVer é feita no frontend. Se não houver versão legível, o aplicativo mostra o hash do commit local. Não infere uma versão a partir de uma tag sem associação comprovada.
+The frontend compares semantic versions. If no readable version is available, the application displays the local commit hash. It does not infer a version from a tag without a confirmed association.
 
-## 8. Segurança
+## 8. Security
 
-- Aceita somente HTTPS em `github.com`/`www.github.com`.
-- Valida owner e repository antes de chamar a API.
-- Não executa scripts de projetos clonados.
-- Usa `reqwest` e libgit2, não constrói comandos shell a partir de entrada do usuário.
-- Token é salvo no Credential Manager do Windows via `keyring`.
-- O token não é escrito em logs ou no banco SQLite.
-- A interface solicita apenas as permissões Tauri necessárias.
-- O scanner de tamanho não segue symlinks, evitando ciclos e leituras fora da árvore pretendida.
+- Accepts only HTTPS URLs on `github.com` or `www.github.com`.
+- Validates the owner and repository before making API requests.
+- Does not run scripts from cloned projects.
+- Uses `reqwest` and libgit2 instead of constructing shell commands from user input.
+- Stores the token in Windows Credential Manager through `keyring`.
+- Does not write the token to logs or the SQLite database.
+- Requests only the Tauri permissions required by the interface.
+- The directory-size scanner does not follow symbolic links, avoiding cycles and traversal outside the intended tree.
 
-## 9. Limitações conhecidas do MVP
+## 9. Known MVP limitations
 
-- Pull Requests ainda não são monitorados.
-- Tags alcançáveis podem ser trazidas pelo fetch Git, mas ainda não possuem uma timeline própria na UI.
-- Intervalo individual está no schema, mas a configuração por linha ainda não está exposta.
-- Não há instalação automática de assets de releases.
-- Não há updater automático do próprio app.
-- O monitoramento exige que o processo esteja ativo; a bandeja não é um serviço Windows independente.
-- O build Windows e o instalador precisam ser produzidos pelo pipeline Windows ou em uma máquina Windows com o toolchain Tauri.
+- Pull requests are not monitored.
+- Git fetch may bring reachable tags, but the UI does not provide a dedicated tag timeline.
+- Per-repository polling intervals exist in the schema but cannot yet be configured in the UI.
+- Release assets are not installed automatically.
+- The application has no automatic self-updater.
+- Windows builds and installers must be produced by the Windows pipeline or on a Windows machine with the Tauri toolchain.
+- Monitoring requires the application process to remain active; the tray is not a standalone Windows service.
 
-## 10. Próximas evoluções
+## 10. Potential next steps
 
-- Monitoramento de tags e Pull Requests.
-- ETag / If-Modified-Since e política de cache REST.
-- Controle de rate limit e backoff persistente.
-- Fila de sincronização concorrente com limite configurável.
-- Configuração individual do intervalo.
-- Vinculação de executáveis instalados a releases.
-- Atualizador assinado do próprio aplicativo.
-- Empacotamento portátil e checksum SHA-256.
-- Exportação/importação de workspace.
-- Testes de integração automatizados com repositórios locais temporários.
+- Monitor tags and pull requests.
+- Add ETag / If-Modified-Since support and REST caching.
+- Add rate-limit handling and persistent backoff.
+- Add a synchronization queue with a configurable concurrency limit.
+- Expose per-repository polling intervals.
+- Associate installed executables with published releases.
+- Add a signed self-updater.
+- Add portable packaging and SHA-256 checksums.
+- Add workspace import and export.
+- Add integration tests using temporary local repositories.

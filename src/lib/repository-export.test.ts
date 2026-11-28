@@ -37,7 +37,7 @@ describe("repository CSV export", () => {
   it("quotes fields and escapes embedded quotes and commas", () => {
     expect(buildRepositoryCsv([repository])).toBe([
       '"Repositório","URL","Branch","Versão local","Versão remota","Status","Última verificação"',
-      '"octocat/repo,""one""","https://github.com/octocat/repo","\'=SUM(1,1)","1.0.0","1.1.0","update","Nunca"',
+      '"octocat/repo,""one""","https://github.com/octocat/repo","\'=SUM(1,1)","1.0.0","1.1.0","update","Never"',
     ].join("\r\n"));
   });
 });

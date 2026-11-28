@@ -26,7 +26,7 @@ jobs:
           targets: x86_64-pc-windows-msvc
 
       - name: Install frontend dependencies
-        run: npm install
+        run: npm ci
 
       - name: Build Windows NSIS installer
         run: npm run build:windows
