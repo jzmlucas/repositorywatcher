@@ -1,0 +1,76 @@
+name: Publish Windows Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Install frontend dependencies
+        run: npm install
+
+      - name: Build Windows NSIS installer
+        run: npm run build:windows
+
+      - name: Prepare portable executable and checksums
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $releaseDir = "src-tauri/target/release/bundle/nsis"
+          $installer = Get-ChildItem -Path $releaseDir -Filter "*.exe" | Select-Object -First 1
+          if (-not $installer) { throw "NSIS installer was not generated." }
+          Copy-Item $installer.FullName "RepositoryWatcher-Setup.exe"
+
+          $portableDir = "RepositoryWatcher-Portable"
+          New-Item -ItemType Directory -Force -Path $portableDir | Out-Null
+          $appExe = "src-tauri/target/release/repository-watcher.exe"
+          if (-not (Test-Path $appExe)) { throw "Portable application executable was not generated at $appExe." }
+          Copy-Item $appExe "$portableDir/RepositoryWatcher.exe"
+          $portableReadme = @"
+          Repository Watcher - Portable
+
+          Execute RepositoryWatcher.exe. The Microsoft Edge WebView2 Runtime must be installed on Windows.
+          Application data and the SQLite database are stored in the current Windows user profile.
+          "@
+          $portableReadme | Set-Content -Path "$portableDir/README.txt" -Encoding UTF8
+          Compress-Archive -Path "$portableDir/*" -DestinationPath "RepositoryWatcher-Portable.zip" -Force
+
+          $files = @("RepositoryWatcher-Setup.exe", "RepositoryWatcher-Portable.zip")
+          $lines = foreach ($file in $files) {
+            $hash = (Get-FileHash -Algorithm SHA256 $file).Hash.ToLower()
+            "$hash  $file"
+          }
+          $lines | Set-Content -Path "SHA256SUMS.txt" -Encoding UTF8
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Repository Watcher ${{ github.ref_name }}
+          draft: true
+          prerelease: false
+          generate_release_notes: true
+          files: |
+            RepositoryWatcher-Setup.exe
+            RepositoryWatcher-Portable.zip
+            SHA256SUMS.txt
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

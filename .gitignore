@@ -1,0 +1,39 @@
+# Dependencies and local package-manager caches
+node_modules/
+.npm/
+.npm-cache/
+.pnpm-store/
+.yarn/cache/
+.yarn/unplugged/
+.yarn/build-state.yml
+
+# Generated build and test output
+/dist/
+/build/
+/coverage/
+/target/
+/.vite/
+*.tsbuildinfo
+src-tauri/target/
+src-tauri/gen/
+
+# Logs and temporary files
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+**/*.rs.bk
+*.swp
+*.swo
+*~
+
+# Local environment files
+.env
+.env.*
+!.env.example
+
+# Operating system and editor files
+.DS_Store
+Thumbs.db
+Desktop.ini
+.idea/
