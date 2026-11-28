@@ -46,6 +46,20 @@ type SyncOptions = {
 
 const MAX_CONCURRENT_SYNCS = 3;
 
+export class RepositoryAlreadyRegisteredError extends Error {
+  constructor(readonly fullName: string) {
+    super(fullName);
+    this.name = "RepositoryAlreadyRegisteredError";
+  }
+}
+
+export class DownloadDirectoryRequiredError extends Error {
+  constructor() {
+    super("Download directory is required");
+    this.name = "DownloadDirectoryRequiredError";
+  }
+}
+
 export function isSafeToUpdate(status: GitStatus): boolean {
   return status.behind > 0 && status.ahead === 0 && status.workingTreeChanges === 0;
 }
@@ -78,7 +92,7 @@ function createEvent(
 export async function addRepository(options: AddRepositoryOptions): Promise<Repository> {
   const info = await native.getRepositoryInfo(options.url, options.token);
   const existing = await findRepositoryByFullName(info.fullName);
-  if (existing) throw new Error(`${info.fullName} já está cadastrado no Repository Watcher.`);
+  if (existing) throw new RepositoryAlreadyRegisteredError(info.fullName);
 
   const [release, latestCommit] = await Promise.all([
     native.getLatestRelease(info.owner, info.name, options.token),
@@ -97,7 +111,7 @@ export async function addRepository(options: AddRepositoryOptions): Promise<Repo
   let lastError: string | null = null;
 
   if (options.download) {
-    if (!options.downloadDirectory.trim()) throw new Error("Selecione uma pasta para armazenar os repositórios.");
+    if (!options.downloadDirectory.trim()) throw new DownloadDirectoryRequiredError();
     const destination = joinWindowsPath(options.downloadDirectory, info.owner, info.name);
     const cloned = await native.cloneRepository(info.cloneUrl, destination, options.token);
     localPath = cloned.path;
@@ -206,7 +220,7 @@ async function syncOne(repository: Repository, token: string | null): Promise<{ 
   if (latestCommit && repository.last_checked_at && repository.remote_commit && latestCommit.sha !== repository.remote_commit) {
     const created = await addEvent(createEvent(repository, {
       event_type: "commit",
-      title: "Novos commits detectados",
+      title: "New commits detected",
       body: latestCommit.message.split("\n")[0],
       previous_value: repository.remote_commit,
       current_value: latestCommit.sha,
@@ -220,8 +234,8 @@ async function syncOne(repository: Repository, token: string | null): Promise<{ 
   if (release && repository.last_checked_at && release.id !== repository.remote_release_id) {
     const created = await addEvent(createEvent(repository, {
       event_type: "release",
-      title: `Nova release: ${release.tagName}`,
-      body: release.name || release.body?.slice(0, 180) || "Uma nova versão foi publicada no GitHub.",
+      title: `New release: ${release.tagName}`,
+      body: release.name || release.body?.slice(0, 180) || null,
       previous_value: repository.remote_version,
       current_value: release.tagName,
       event_key: `release:${repository.id}:${release.id}`,

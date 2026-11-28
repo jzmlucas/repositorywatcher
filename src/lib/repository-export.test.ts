@@ -35,9 +35,40 @@ const repository: Repository = {
 
 describe("repository CSV export", () => {
   it("quotes fields and escapes embedded quotes and commas", () => {
-    expect(buildRepositoryCsv([repository])).toBe([
-      '"Repositório","URL","Branch","Versão local","Versão remota","Status","Última verificação"',
+    expect(buildRepositoryCsv([repository], {
+      columns: {
+        repository: "Repository",
+        url: "URL",
+        branch: "Branch",
+        localVersion: "Local version",
+        remoteVersion: "Remote version",
+        status: "Status",
+        lastChecked: "Last checked",
+      },
+      language: "en",
+      statusLabel: () => "update",
+    })).toBe([
+      '"Repository","URL","Branch","Local version","Remote version","Status","Last checked"',
       '"octocat/repo,""one""","https://github.com/octocat/repo","\'=SUM(1,1)","1.0.0","1.1.0","update","Never"',
     ].join("\r\n"));
+  });
+
+  it("uses the selected language for CSV status and empty-date labels", () => {
+    const csv = buildRepositoryCsv([repository], {
+      columns: {
+        repository: "Repositorio",
+        url: "URL",
+        branch: "Rama",
+        localVersion: "Version local",
+        remoteVersion: "Version remota",
+        status: "Estado",
+        lastChecked: "Ultima revision",
+      },
+      language: "es",
+      statusLabel: () => "Actualizado",
+    });
+
+    expect(csv).toContain('"Repositorio","URL","Rama","Version local","Version remota","Estado","Ultima revision"');
+    expect(csv).toContain('"Actualizado","Nunca"');
   });
 });

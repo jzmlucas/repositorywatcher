@@ -3,6 +3,7 @@ import type { FormEvent } from "react";
 import { AlertCircle, ArrowDownToLine, Folder, Github, Link2, LoaderCircle, X } from "lucide-react";
 import { native } from "../lib/native";
 import { useTranslation } from "react-i18next";
+import { DownloadDirectoryRequiredError, RepositoryAlreadyRegisteredError } from "../lib/repository-service";
 
 type Props = {
   open: boolean;
@@ -46,7 +47,13 @@ export function AddRepositoryModal({ open, defaultDirectory, onClose, onAdd }: P
       setError("");
       onClose();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      if (cause instanceof RepositoryAlreadyRegisteredError) {
+        setError(t("errors.repositoryAlreadyRegistered", { name: cause.fullName }));
+      } else if (cause instanceof DownloadDirectoryRequiredError) {
+        setError(t("addModal.missingFolder"));
+      } else {
+        setError(cause instanceof Error ? cause.message : String(cause));
+      }
     } finally {
       setSubmitting(false);
     }

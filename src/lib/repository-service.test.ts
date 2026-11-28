@@ -225,7 +225,10 @@ describe("repository synchronization", () => {
       download: false,
       downloadDirectory: "",
       token: null,
-    })).rejects.toThrow("octocat/project já está cadastrado");
+    })).rejects.toMatchObject({
+      name: "RepositoryAlreadyRegisteredError",
+      fullName: "octocat/project",
+    });
 
     expect(mocks.getLatestRelease).not.toHaveBeenCalled();
     expect(mocks.getLatestCommit).not.toHaveBeenCalled();

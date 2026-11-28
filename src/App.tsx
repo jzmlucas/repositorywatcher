@@ -50,6 +50,7 @@ import { native } from "./lib/native";
 import { addRepository, isSafeToUpdate, syncAllRepositories, syncRepositoryNow } from "./lib/repository-service";
 import type { SyncFailure, SyncProgress } from "./lib/repository-service";
 import { buildRepositoryCsv } from "./lib/repository-export";
+import { getRepositoryEventBody, getRepositoryEventTitle } from "./lib/repository-events";
 import {
   DEFAULT_REPOSITORY_VIEW_PREFERENCES,
   filterRepositories,
@@ -389,7 +390,7 @@ export default function App() {
   };
 
   const applyRepositoryUpdate = async (repository: Repository, refresh = true) => {
-    if (!repository.local_path) throw new Error(i18n.language === "es" ? "Este repositorio no tiene un clon local." : i18n.language === "pt-BR" ? "Este repositório não possui clone local." : "This repository has no local clone.");
+    if (!repository.local_path) throw new Error(t("errors.missingLocalClone"));
     const result = await native.updateRepository(repository.local_path, token);
     const [version, size] = await Promise.all([
       native.detectVersion(repository.local_path),
@@ -485,7 +486,30 @@ export default function App() {
 
   const exportSelectedRepositories = () => {
     try {
-      const csv = buildRepositoryCsv(selectedRepositories);
+      const csv = buildRepositoryCsv(selectedRepositories, {
+        columns: {
+          repository: t("csv.repository"),
+          url: t("csv.url"),
+          branch: t("csv.branch"),
+          localVersion: t("csv.localVersion"),
+          remoteVersion: t("csv.remoteVersion"),
+          status: t("csv.status"),
+          lastChecked: t("csv.lastChecked"),
+        },
+        language: i18n.language,
+        statusLabel: (repository) => {
+          const state = getUpdateState(repository);
+          const labels = {
+            paused: t("table.paused"),
+            error: t("table.syncError"),
+            "not-downloaded": t("table.notDownloaded"),
+            update: t("table.newVersion"),
+            commits: t("table.pendingCommits", { count: repository.behind }),
+            current: t("table.current"),
+          };
+          return labels[state];
+        },
+      });
       const objectUrl = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
       const link = document.createElement("a");
       link.href = objectUrl;
@@ -538,7 +562,7 @@ export default function App() {
     try {
       const checks = await mapWithConcurrency(selectedRepositories, 3, async (repository) => {
         if (!repository.local_path) {
-          return { repository, status: null, error: "Não possui clone local." };
+          return { repository, status: null, error: t("errors.missingLocalClone") };
         }
         try {
           const status = await native.fetchRepository(repository.local_path, token);
@@ -587,8 +611,8 @@ export default function App() {
         const status = check.status;
         if (!status || status.behind === 0 || (status.workingTreeChanges === 0 && status.ahead === 0)) return [];
         const reasons = [
-          status.workingTreeChanges > 0 ? `${status.workingTreeChanges} alteração(ões) local(is)` : "",
-          status.ahead > 0 ? `${status.ahead} commit(s) local(is) exclusivo(s)` : "",
+          status.workingTreeChanges > 0 ? t("errors.localChangesDetail", { count: status.workingTreeChanges }) : "",
+          status.ahead > 0 ? t("errors.localCommitsDetail", { count: status.ahead }) : "",
         ].filter(Boolean);
         return [`- ${check.repository.full_name}: ${reasons.join("; ")}`];
       });
@@ -812,7 +836,7 @@ export default function App() {
                     const repository = repositories.find((item) => item.id === event.repo_id);
                     if (repository) setSelectedRepository(repository);
                     else setView("history");
-                  }}><span className={`dashboard-event-icon ${event.event_type}`}>{event.event_type === "release" ? <Download size={14} /> : event.event_type === "error" ? <AlertCircle size={14} /> : <GitCommitHorizontal size={14} />}</span><span className="dashboard-event-copy"><strong>{event.full_name}</strong><small>{event.title}</small></span><span className="dashboard-event-time">{formatDate(event.detected_at, i18n.language)}</span></button>)}</div>}
+                  }}><span className={`dashboard-event-icon ${event.event_type}`}>{event.event_type === "release" ? <Download size={14} /> : event.event_type === "error" ? <AlertCircle size={14} /> : <GitCommitHorizontal size={14} />}</span><span className="dashboard-event-copy"><strong>{event.full_name}</strong><small>{getRepositoryEventTitle(event, i18n.language)}</small></span><span className="dashboard-event-time">{formatDate(event.detected_at, i18n.language)}</span></button>)}</div>}
                 </section>
               </div>
             </div>
@@ -868,7 +892,29 @@ export default function App() {
 
           {view === "history" && <section className="content-panel full-panel">
             <div className="panel-header"><div><h2>{t("app.historyEvents")}</h2><p>{t("app.localEvents")}</p></div><span className="panel-count">{events.length} {t("app.historyEvents")}</span></div>
-            {events.length === 0 ? <EmptyPanel title={t("app.noEvents")} message={t("app.eventHint")} icon={<Clock3 size={24} />} /> : <div className="history-list">{events.map((event) => <div className="history-row" key={event.id}><div className={`history-icon ${event.event_type}`}>{event.event_type === "release" ? <Download size={16} /> : event.event_type === "error" ? <AlertCircle size={16} /> : <GitHubEventIcon />}</div><div className="history-main"><strong>{event.title}</strong><span>{event.full_name}</span>{event.body && <p>{event.body}</p>}<small>{formatDate(event.detected_at, i18n.language)}{event.published_at ? ` · ${formatDate(event.published_at, i18n.language)}` : ""}</small></div>{event.url && <button className="icon-button" title={t("table.details")} onClick={() => native.openUrl(event.url!)}><ExternalLink size={15} /></button>}</div>)}</div>}
+            {events.length === 0 ? (
+              <EmptyPanel title={t("app.noEvents")} message={t("app.eventHint")} icon={<Clock3 size={24} />} />
+            ) : (
+              <div className="history-list">
+                {events.map((event) => {
+                  const body = getRepositoryEventBody(event, i18n.language);
+                  return (
+                    <div className="history-row" key={event.id}>
+                      <div className={`history-icon ${event.event_type}`}>
+                        {event.event_type === "release" ? <Download size={16} /> : event.event_type === "error" ? <AlertCircle size={16} /> : <GitHubEventIcon />}
+                      </div>
+                      <div className="history-main">
+                        <strong>{getRepositoryEventTitle(event, i18n.language)}</strong>
+                        <span>{event.full_name}</span>
+                        {body && <p>{body}</p>}
+                        <small>{formatDate(event.detected_at, i18n.language)}{event.published_at ? ` · ${formatDate(event.published_at, i18n.language)}` : ""}</small>
+                      </div>
+                      {event.url && <button className="icon-button" title={t("table.details")} onClick={() => native.openUrl(event.url!)}><ExternalLink size={15} /></button>}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </section>}
 
           {view === "settings" && <SettingsPanel directory={directory} token={token} language={language} onChangeLanguage={changeLanguage} onSaveLanguage={saveLanguage} onSaveDirectory={handleSaveDirectory} onSaveToken={handleSaveToken} />}
