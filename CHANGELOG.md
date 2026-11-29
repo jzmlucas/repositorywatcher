@@ -1,8 +1,10 @@
 # Changelog
 
-Notable user-facing changes are recorded here. The project is currently at version `0.1.0`; changes not yet included in a published release belong under **Unreleased**.
+Notable user-facing changes are recorded here. The project is currently at version `0.1.1`; changes not yet included in a published release belong under **Unreleased**.
 
 ## [Unreleased]
+
+## [0.1.1] - 2026-11-29
 
 ### Changed
 

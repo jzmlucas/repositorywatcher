@@ -2,7 +2,7 @@
 
 Repository Watcher is a Windows desktop app for organizing GitHub repositories, optionally keeping local clones, and monitoring upstream releases and commits.
 
-**Current version:** `0.1.0`  
+**Current version:** `0.1.1`
 **Platform:** Windows 10/11  
 **Interface languages:** English, Spanish, and Brazilian Portuguese
 

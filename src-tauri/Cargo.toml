@@ -1,6 +1,6 @@
 [package]
 name = "repository-watcher"
-version = "0.1.0"
+version = "0.1.1"
 description = "Desktop manager and update monitor for GitHub repositories"
 authors = ["Repository Watcher contributors"]
 edition = "2021"
