@@ -3,9 +3,12 @@ use git2::{
     Cred, FetchOptions, RemoteCallbacks, Repository, StatusOptions,
 };
 use reqwest::{header, Client, StatusCode};
-use serde::{Deserialize, Serialize};
 use serde::de::DeserializeOwned;
-use std::{env, fs, path::{Path, PathBuf}};
+use serde::{Deserialize, Serialize};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
@@ -172,20 +175,43 @@ struct UpdateResult {
 }
 
 fn parse_github_url(raw: &str) -> Result<(String, String), String> {
-    let parsed = url::Url::parse(raw.trim()).map_err(|_| "URL inválida. Informe uma URL https://github.com/owner/repository.".to_string())?;
+    let parsed = url::Url::parse(raw.trim()).map_err(|_| {
+        "URL inválida. Informe uma URL https://github.com/owner/repository.".to_string()
+    })?;
     let host = parsed.host_str().unwrap_or_default().to_ascii_lowercase();
-    if parsed.scheme() != "https" || (host != "github.com" && host != "www.github.com") || !parsed.username().is_empty() || parsed.password().is_some() {
+    if parsed.scheme() != "https"
+        || (host != "github.com" && host != "www.github.com")
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+    {
         return Err("Somente URLs HTTPS do github.com são aceitas.".to_string());
     }
-    let segments: Vec<&str> = parsed.path_segments().map(|s| s.filter(|part| !part.is_empty()).collect()).unwrap_or_default();
+    let segments: Vec<&str> = parsed
+        .path_segments()
+        .map(|s| s.filter(|part| !part.is_empty()).collect())
+        .unwrap_or_default();
     if segments.len() < 2 {
         return Err("A URL precisa conter o proprietário e o nome do repositório.".to_string());
     }
     let owner = segments[0].to_string();
     let name = segments[1].trim_end_matches(".git").to_string();
-    let valid = |value: &str| !value.is_empty() && value.len() <= 100 && value.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.');
-    if !valid(&owner) || !valid(&name) || owner == "." || owner == ".." || name == "." || name == ".." {
-        return Err("O proprietário ou nome do repositório contém caracteres inválidos.".to_string());
+    let valid = |value: &str| {
+        !value.is_empty()
+            && value.len() <= 100
+            && value
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
+    };
+    if !valid(&owner)
+        || !valid(&name)
+        || owner == "."
+        || owner == ".."
+        || name == "."
+        || name == ".."
+    {
+        return Err(
+            "O proprietário ou nome do repositório contém caracteres inválidos.".to_string(),
+        );
     }
     Ok((owner, name))
 }
@@ -199,24 +225,38 @@ fn github_client() -> Result<Client, String> {
 
 async fn github_get<T: DeserializeOwned>(url: String, token: Option<String>) -> Result<T, String> {
     let client = github_client()?;
-    let mut request = client.get(url)
+    let mut request = client
+        .get(url)
         .header(header::ACCEPT, "application/vnd.github+json")
         .header("X-GitHub-Api-Version", "2022-11-28");
     if let Some(value) = token.filter(|v| !v.trim().is_empty()) {
         request = request.bearer_auth(value.trim());
     }
-    let response = request.send().await.map_err(|e| format!("Falha de conexão com o GitHub: {e}"))?;
+    let response = request
+        .send()
+        .await
+        .map_err(|e| format!("Falha de conexão com o GitHub: {e}"))?;
     let status = response.status();
     if !status.is_success() {
-        let remaining = response.headers().get("x-ratelimit-remaining").and_then(|v| v.to_str().ok()).unwrap_or("?").to_string();
+        let remaining = response
+            .headers()
+            .get("x-ratelimit-remaining")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("?")
+            .to_string();
         if status == StatusCode::FORBIDDEN && remaining == "0" {
             return Err("Limite da API do GitHub atingido. Conecte sua conta nas Configurações para continuar com o limite autenticado.".to_string());
         }
         let body = response.text().await.unwrap_or_default();
         let detail: String = body.chars().take(220).collect();
-        return Err(format!("GitHub API retornou {status} (requisições restantes: {remaining}). {detail}"));
+        return Err(format!(
+            "GitHub API retornou {status} (requisições restantes: {remaining}). {detail}"
+        ));
     }
-    response.json::<T>().await.map_err(|e| format!("Resposta inesperada da API do GitHub: {e}"))
+    response
+        .json::<T>()
+        .await
+        .map_err(|e| format!("Resposta inesperada da API do GitHub: {e}"))
 }
 
 #[tauri::command]
@@ -225,19 +265,34 @@ async fn validate_github_token(token: String) -> Result<GithubAccount, String> {
     if token.is_empty() {
         return Err("Informe um token do GitHub.".to_string());
     }
-    let account: ApiGithubAccount = github_get("https://api.github.com/user".to_string(), Some(token.to_string())).await?;
-    Ok(GithubAccount { login: account.login, avatar_url: account.avatar_url, html_url: account.html_url })
+    let account: ApiGithubAccount = github_get(
+        "https://api.github.com/user".to_string(),
+        Some(token.to_string()),
+    )
+    .await?;
+    Ok(GithubAccount {
+        login: account.login,
+        avatar_url: account.avatar_url,
+        html_url: account.html_url,
+    })
 }
 
-async fn github_get_optional<T: DeserializeOwned>(url: String, token: Option<String>) -> Result<Option<T>, String> {
+async fn github_get_optional<T: DeserializeOwned>(
+    url: String,
+    token: Option<String>,
+) -> Result<Option<T>, String> {
     let client = github_client()?;
-    let mut request = client.get(url)
+    let mut request = client
+        .get(url)
         .header(header::ACCEPT, "application/vnd.github+json")
         .header("X-GitHub-Api-Version", "2022-11-28");
     if let Some(value) = token.filter(|v| !v.trim().is_empty()) {
         request = request.bearer_auth(value.trim());
     }
-    let response = request.send().await.map_err(|e| format!("Falha de conexão com o GitHub: {e}"))?;
+    let response = request
+        .send()
+        .await
+        .map_err(|e| format!("Falha de conexão com o GitHub: {e}"))?;
     if response.status() == StatusCode::NOT_FOUND {
         return Ok(None);
     }
@@ -247,13 +302,21 @@ async fn github_get_optional<T: DeserializeOwned>(url: String, token: Option<Str
         let detail: String = body.chars().take(220).collect();
         return Err(format!("GitHub API retornou {status}. {detail}"));
     }
-    response.json::<T>().await.map(Some).map_err(|e| format!("Resposta inesperada da API do GitHub: {e}"))
+    response
+        .json::<T>()
+        .await
+        .map(Some)
+        .map_err(|e| format!("Resposta inesperada da API do GitHub: {e}"))
 }
 
 #[tauri::command]
 async fn get_repository_info(url: String, token: Option<String>) -> Result<RepositoryInfo, String> {
     let (owner, name) = parse_github_url(&url)?;
-    let api: ApiRepository = github_get(format!("https://api.github.com/repos/{owner}/{name}"), token).await?;
+    let api: ApiRepository = github_get(
+        format!("https://api.github.com/repos/{owner}/{name}"),
+        token,
+    )
+    .await?;
     Ok(RepositoryInfo {
         owner: api.owner.login,
         name: api.name,
@@ -270,8 +333,16 @@ async fn get_repository_info(url: String, token: Option<String>) -> Result<Repos
 }
 
 #[tauri::command]
-async fn get_latest_release(owner: String, name: String, token: Option<String>) -> Result<Option<ReleaseInfo>, String> {
-    let api: Option<ApiRelease> = github_get_optional(format!("https://api.github.com/repos/{owner}/{name}/releases/latest"), token).await?;
+async fn get_latest_release(
+    owner: String,
+    name: String,
+    token: Option<String>,
+) -> Result<Option<ReleaseInfo>, String> {
+    let api: Option<ApiRelease> = github_get_optional(
+        format!("https://api.github.com/repos/{owner}/{name}/releases/latest"),
+        token,
+    )
+    .await?;
     Ok(api.map(|release| ReleaseInfo {
         id: release.id,
         tag_name: release.tag_name,
@@ -279,19 +350,32 @@ async fn get_latest_release(owner: String, name: String, token: Option<String>) 
         body: release.body,
         html_url: release.html_url,
         published_at: release.published_at,
-        assets: release.assets.into_iter().map(|asset| ReleaseAsset {
-            name: asset.name,
-            browser_download_url: asset.browser_download_url,
-            size: asset.size,
-            download_count: asset.download_count,
-        }).collect(),
+        assets: release
+            .assets
+            .into_iter()
+            .map(|asset| ReleaseAsset {
+                name: asset.name,
+                browser_download_url: asset.browser_download_url,
+                size: asset.size,
+                download_count: asset.download_count,
+            })
+            .collect(),
     }))
 }
 
 #[tauri::command]
-async fn get_latest_commit(owner: String, name: String, branch: String, token: Option<String>) -> Result<LatestCommit, String> {
+async fn get_latest_commit(
+    owner: String,
+    name: String,
+    branch: String,
+    token: Option<String>,
+) -> Result<LatestCommit, String> {
     let encoded_branch = urlencoding::encode(&branch);
-    let api: ApiCommitResponse = github_get(format!("https://api.github.com/repos/{owner}/{name}/commits/{encoded_branch}"), token).await?;
+    let api: ApiCommitResponse = github_get(
+        format!("https://api.github.com/repos/{owner}/{name}/commits/{encoded_branch}"),
+        token,
+    )
+    .await?;
     Ok(LatestCommit {
         sha: api.sha,
         html_url: api.html_url,
@@ -311,13 +395,21 @@ fn git_callbacks(token: Option<String>) -> RemoteCallbacks<'static> {
     callbacks
 }
 
-fn clone_repository_inner(clone_url: String, destination: String, token: Option<String>) -> Result<CloneResult, String> {
+fn clone_repository_inner(
+    clone_url: String,
+    destination: String,
+    token: Option<String>,
+) -> Result<CloneResult, String> {
     let destination_path = PathBuf::from(&destination);
     if destination_path.exists() {
-        return Err("A pasta de destino já existe. Escolha outra pasta ou vincule o repositório existente.".to_string());
+        return Err(
+            "A pasta de destino já existe. Escolha outra pasta ou vincule o repositório existente."
+                .to_string(),
+        );
     }
     if let Some(parent) = destination_path.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("Não foi possível criar a pasta de destino: {e}"))?;
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("Não foi possível criar a pasta de destino: {e}"))?;
     }
     let mut fetch_options = FetchOptions::new();
     fetch_options.remote_callbacks(git_callbacks(token));
@@ -325,43 +417,80 @@ fn clone_repository_inner(clone_url: String, destination: String, token: Option<
         .fetch_options(fetch_options)
         .clone(&clone_url, &destination_path)
         .map_err(|e| format!("Falha ao clonar repositório: {e}"))?;
-    let branch = repository.head().ok().and_then(|h| h.shorthand().ok().map(str::to_string)).unwrap_or_else(|| "HEAD".to_string());
-    let head = repository.head().ok().and_then(|h| h.target()).map(|oid| oid.to_string());
-    Ok(CloneResult { path: destination_path.to_string_lossy().to_string(), branch, head })
+    let branch = repository
+        .head()
+        .ok()
+        .and_then(|h| h.shorthand().ok().map(str::to_string))
+        .unwrap_or_else(|| "HEAD".to_string());
+    let head = repository
+        .head()
+        .ok()
+        .and_then(|h| h.target())
+        .map(|oid| oid.to_string());
+    Ok(CloneResult {
+        path: destination_path.to_string_lossy().to_string(),
+        branch,
+        head,
+    })
 }
 
 #[tauri::command]
-async fn clone_repository(clone_url: String, destination: String, token: Option<String>) -> Result<CloneResult, String> {
-    tauri::async_runtime::spawn_blocking(move || clone_repository_inner(clone_url, destination, token))
-        .await
-        .map_err(|e| format!("A operação de clone foi interrompida: {e}"))?
+async fn clone_repository(
+    clone_url: String,
+    destination: String,
+    token: Option<String>,
+) -> Result<CloneResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        clone_repository_inner(clone_url, destination, token)
+    })
+    .await
+    .map_err(|e| format!("A operação de clone foi interrompida: {e}"))?
 }
 
 fn fetch_repository_inner(path: &str, token: Option<String>) -> Result<GitStatus, String> {
-    let repository = Repository::open(path).map_err(|e| format!("A pasta selecionada não é um repositório Git válido: {e}"))?;
-    let mut remote = repository.find_remote("origin").map_err(|_| "O repositório não possui um remoto chamado origin.".to_string())?;
+    let repository = Repository::open(path)
+        .map_err(|e| format!("A pasta selecionada não é um repositório Git válido: {e}"))?;
+    let mut remote = repository
+        .find_remote("origin")
+        .map_err(|_| "O repositório não possui um remoto chamado origin.".to_string())?;
     let mut fetch_options = FetchOptions::new();
     fetch_options.remote_callbacks(git_callbacks(token));
-    remote.fetch(
-        &["+refs/heads/*:refs/remotes/origin/*"],
-        Some(&mut fetch_options),
-        None,
-    ).map_err(|e| format!("Falha ao buscar atualizações do remoto: {e}"))?;
+    remote
+        .fetch(
+            &["+refs/heads/*:refs/remotes/origin/*"],
+            Some(&mut fetch_options),
+            None,
+        )
+        .map_err(|e| format!("Falha ao buscar atualizações do remoto: {e}"))?;
 
-    let head = repository.head().map_err(|e| format!("Não foi possível identificar a branch local: {e}"))?;
+    let head = repository
+        .head()
+        .map_err(|e| format!("Não foi possível identificar a branch local: {e}"))?;
     let branch = head.shorthand().unwrap_or("HEAD").to_string();
     let local_oid = head.target();
     let remote_ref_name = format!("refs/remotes/origin/{branch}");
-    let remote_oid = repository.find_reference(&remote_ref_name).ok().and_then(|r| r.target());
+    let remote_oid = repository
+        .find_reference(&remote_ref_name)
+        .ok()
+        .and_then(|r| r.target());
     let (ahead, behind) = match (local_oid, remote_oid) {
-        (Some(local), Some(remote)) => repository.graph_ahead_behind(local, remote).unwrap_or((0, 0)),
+        (Some(local), Some(remote)) => repository
+            .graph_ahead_behind(local, remote)
+            .unwrap_or((0, 0)),
         _ => (0, 0),
     };
 
     let mut status_options = StatusOptions::new();
-    status_options.include_untracked(true).recurse_untracked_dirs(true);
-    let statuses = repository.statuses(Some(&mut status_options)).map_err(|e| format!("Falha ao verificar alterações locais: {e}"))?;
-    let working_tree_changes = statuses.iter().filter(|entry| !entry.status().is_empty()).count();
+    status_options
+        .include_untracked(true)
+        .recurse_untracked_dirs(true);
+    let statuses = repository
+        .statuses(Some(&mut status_options))
+        .map_err(|e| format!("Falha ao verificar alterações locais: {e}"))?;
+    let working_tree_changes = statuses
+        .iter()
+        .filter(|entry| !entry.status().is_empty())
+        .count();
 
     let mut pending_commits = Vec::new();
     if let (Some(local), Some(remote)) = (local_oid, remote_oid) {
@@ -376,8 +505,17 @@ fn fetch_repository_inner(path: &str, token: Option<String>) -> Result<GitStatus
             pending_commits.push(CommitSummary {
                 short_sha: sha.chars().take(7).collect(),
                 sha,
-                message: commit.summary().ok().flatten().unwrap_or("(sem mensagem)").to_string(),
-                author: commit.author().name().unwrap_or("Autor desconhecido").to_string(),
+                message: commit
+                    .summary()
+                    .ok()
+                    .flatten()
+                    .unwrap_or("(sem mensagem)")
+                    .to_string(),
+                author: commit
+                    .author()
+                    .name()
+                    .unwrap_or("Autor desconhecido")
+                    .to_string(),
                 timestamp: commit.time().seconds(),
             });
         }
@@ -410,25 +548,43 @@ fn update_repository_inner(path: String, token: Option<String>) -> Result<Update
         return Err("Atualização automática bloqueada: sua branch possui commits locais que não existem no remoto. Resolva a divergência manualmente.".to_string());
     }
     if before.behind == 0 {
-        return Ok(UpdateResult { status: before, updated: false });
+        return Ok(UpdateResult {
+            status: before,
+            updated: false,
+        });
     }
     let repository = Repository::open(&path).map_err(|e| e.to_string())?;
     let head = repository.head().map_err(|e| e.to_string())?;
     let branch = head.shorthand().unwrap_or("HEAD").to_string();
-    let head_name = head.name().map_err(|_| "Não foi possível identificar a referência da branch.".to_string())?.to_string();
+    let head_name = head
+        .name()
+        .map_err(|_| "Não foi possível identificar a referência da branch.".to_string())?
+        .to_string();
     drop(head);
-    let remote_ref = repository.find_reference(&format!("refs/remotes/origin/{branch}")).map_err(|e| e.to_string())?;
-    let target = remote_ref.target().ok_or_else(|| "O remoto não possui um commit válido para essa branch.".to_string())?;
+    let remote_ref = repository
+        .find_reference(&format!("refs/remotes/origin/{branch}"))
+        .map_err(|e| e.to_string())?;
+    let target = remote_ref
+        .target()
+        .ok_or_else(|| "O remoto não possui um commit válido para essa branch.".to_string())?;
     let target_commit = repository.find_commit(target).map_err(|e| e.to_string())?;
     let mut checkout = CheckoutBuilder::new();
     checkout.safe();
-    repository.checkout_tree(target_commit.as_object(), Some(&mut checkout))
+    repository
+        .checkout_tree(target_commit.as_object(), Some(&mut checkout))
         .map_err(|e| format!("Não foi possível preparar o fast-forward: {e}"))?;
-    let mut local_ref = repository.find_reference(&head_name).map_err(|e| e.to_string())?;
-    local_ref.set_target(target, "Repository Watcher fast-forward update").map_err(|e| format!("Não foi possível avançar a branch: {e}"))?;
+    let mut local_ref = repository
+        .find_reference(&head_name)
+        .map_err(|e| e.to_string())?;
+    local_ref
+        .set_target(target, "Repository Watcher fast-forward update")
+        .map_err(|e| format!("Não foi possível avançar a branch: {e}"))?;
     repository.set_head(&head_name).map_err(|e| e.to_string())?;
     let after = fetch_repository_inner(&path, token)?;
-    Ok(UpdateResult { status: after, updated: true })
+    Ok(UpdateResult {
+        status: after,
+        updated: true,
+    })
 }
 
 #[tauri::command]
@@ -483,10 +639,15 @@ fn detect_local_version_inner(path: String) -> Result<Option<String>, String> {
     for manifest in [root.join("src-tauri/Cargo.toml"), root.join("Cargo.toml")] {
         if let Ok(contents) = fs::read_to_string(manifest) {
             if let Ok(value) = contents.parse::<toml::Value>() {
-                if value.get("package").and_then(|package| package.get("name"))
-                    .and_then(toml::Value::as_str) == Some("repository-watcher")
+                if value
+                    .get("package")
+                    .and_then(|package| package.get("name"))
+                    .and_then(toml::Value::as_str)
+                    == Some("repository-watcher")
                 {
-                    if let Some(version) = value.get("package").and_then(|package| package.get("version"))
+                    if let Some(version) = value
+                        .get("package")
+                        .and_then(|package| package.get("version"))
                         .and_then(toml::Value::as_str)
                     {
                         return Ok(Some(version.to_string()));
@@ -557,7 +718,9 @@ fn open_path(path: String) -> Result<(), String> {
             .arg(target)
             .spawn()
             .map(|_| ())
-            .map_err(|error| format!("Não foi possível abrir a pasta no Explorador de Arquivos: {error}"))
+            .map_err(|error| {
+                format!("Não foi possível abrir a pasta no Explorador de Arquivos: {error}")
+            })
     }
     #[cfg(not(windows))]
     {
@@ -568,7 +731,8 @@ fn open_path(path: String) -> Result<(), String> {
 
 #[tauri::command]
 fn get_default_download_directory() -> Result<String, String> {
-    let profile = env::var("USERPROFILE").or_else(|_| env::var("HOME"))
+    let profile = env::var("USERPROFILE")
+        .or_else(|_| env::var("HOME"))
         .map_err(|_| "Não foi possível identificar a pasta do usuário do Windows.".to_string())?;
     let path = PathBuf::from(profile).join("Documents").join("GitHub");
     fs::create_dir_all(&path).map_err(|e| format!("Não foi possível criar a pasta padrão: {e}"))?;
@@ -579,8 +743,10 @@ fn get_default_download_directory() -> Result<String, String> {
 fn get_github_token() -> Result<Option<String>, String> {
     #[cfg(windows)]
     {
-        let entry = keyring::Entry::new("com.jzmlucas.repositorywatcher", "github-token")
-            .map_err(|e| format!("Não foi possível acessar o Gerenciador de Credenciais do Windows: {e}"))?;
+        let entry =
+            keyring::Entry::new("com.jzmlucas.repositorywatcher", "github-token").map_err(|e| {
+                format!("Não foi possível acessar o Gerenciador de Credenciais do Windows: {e}")
+            })?;
         match entry.get_password() {
             Ok(value) => Ok(Some(value)),
             Err(keyring::Error::NoEntry) => Ok(None),
@@ -597,10 +763,14 @@ fn get_github_token() -> Result<Option<String>, String> {
 fn set_github_token(token: Option<String>) -> Result<(), String> {
     #[cfg(windows)]
     {
-        let entry = keyring::Entry::new("com.jzmlucas.repositorywatcher", "github-token")
-            .map_err(|e| format!("Não foi possível acessar o Gerenciador de Credenciais do Windows: {e}"))?;
+        let entry =
+            keyring::Entry::new("com.jzmlucas.repositorywatcher", "github-token").map_err(|e| {
+                format!("Não foi possível acessar o Gerenciador de Credenciais do Windows: {e}")
+            })?;
         match token.filter(|value| !value.trim().is_empty()) {
-            Some(value) => entry.set_password(value.trim()).map_err(|e| format!("Não foi possível salvar o token: {e}")),
+            Some(value) => entry
+                .set_password(value.trim())
+                .map_err(|e| format!("Não foi possível salvar o token: {e}")),
             None => match entry.delete_credential() {
                 Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
                 Err(error) => Err(format!("Não foi possível remover o token: {error}")),
@@ -618,7 +788,8 @@ fn setup_tray<R: tauri::Runtime>(app: &tauri::App<R>) -> tauri::Result<()> {
     let show = MenuItem::with_id(app, "show", "Abrir Repository Watcher", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Sair", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show, &quit])?;
-    let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/32x32.png")).expect("ícone de bandeja válido");
+    let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/32x32.png"))
+        .expect("ícone de bandeja válido");
     let tray = TrayIconBuilder::new()
         .icon(icon)
         .tooltip("Repository Watcher")
@@ -645,7 +816,12 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_autostart::Builder::new().app_name("Repository Watcher").args(["--minimized"]).build())
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .app_name("Repository Watcher")
+                .args(["--minimized"])
+                .build(),
+        )
         .invoke_handler(tauri::generate_handler![
             get_repository_info,
             get_latest_release,

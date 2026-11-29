@@ -24,9 +24,49 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-pc-windows-msvc
+          components: rustfmt
+
+      - name: Validate release tag and manifests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $tag = "${{ github.ref_name }}"
+          if ($tag -notmatch '^v(\d+)\.(\d+)\.(\d+)$') {
+            throw "Release tags must use vMAJOR.MINOR.PATCH (received '$tag')."
+          }
+
+          $version = $tag.Substring(1)
+          $package = Get-Content "package.json" -Raw | ConvertFrom-Json
+          $tauri = Get-Content "src-tauri/tauri.conf.json" -Raw | ConvertFrom-Json
+          $cargo = Get-Content "src-tauri/Cargo.toml" -Raw
+
+          if ($package.version -ne $version) {
+            throw "package.json version '$($package.version)' does not match '$version'."
+          }
+          if ($tauri.version -ne $version) {
+            throw "tauri.conf.json version '$($tauri.version)' does not match '$version'."
+          }
+          if ($cargo -notmatch '(?m)^version\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"\s*$') {
+            throw "Cargo.toml does not contain a valid package version."
+          }
+          if ($Matches[1] -ne $version) {
+            throw "Cargo.toml version '$($Matches[1])' does not match '$version'."
+          }
 
       - name: Install frontend dependencies
         run: npm ci
+
+      - name: Type check
+        run: npm run check
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Rust formatting
+        run: cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
+
+      - name: Rust tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml
 
       - name: Build Windows NSIS installer
         run: npm run build:windows

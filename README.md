@@ -1,10 +1,15 @@
 # Repository Watcher
 
+[![CI](https://github.com/jzmlucas/repositorywatcher/actions/workflows/ci.yml/badge.svg)](https://github.com/jzmlucas/repositorywatcher/actions/workflows/ci.yml)
+[![Windows Release](https://github.com/jzmlucas/repositorywatcher/actions/workflows/release.yml/badge.svg)](https://github.com/jzmlucas/repositorywatcher/actions/workflows/release.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 Repository Watcher is a Windows desktop app for organizing GitHub repositories, optionally keeping local clones, and monitoring upstream releases and commits.
 
-**Current version:** `0.1.1`
-**Platform:** Windows 10/11  
+**Current version:** `0.1.2`
+**Platform:** Windows 10/11 (x64)
 **Interface languages:** English, Spanish, and Brazilian Portuguese
+**Source:** https://github.com/jzmlucas/repositorywatcher
 
 ## What it does
 
@@ -31,7 +36,9 @@ Removing a repository registration removes its record and event history from the
 
 ## Installers and release artifacts
 
-The `release.yml` workflow runs when a `v*` tag is pushed. It builds a Windows NSIS installer and a portable ZIP, calculates SHA-256 checksums, and creates a **draft** GitHub Release. A maintainer must review and publish the draft before the files are available to users.
+The `release.yml` workflow runs only for semantic version tags in `vMAJOR.MINOR.PATCH` format. It validates that the tag matches `package.json`, `Cargo.toml`, and `tauri.conf.json`, runs the automated checks, builds the Windows NSIS installer and portable ZIP, calculates SHA-256 checksums, and creates a **draft** GitHub Release.
+
+Download published builds from [GitHub Releases](https://github.com/jzmlucas/repositorywatcher/releases). Verify downloaded files against `SHA256SUMS.txt`. Publish a release draft only after reviewing the generated installer and portable package.
 
 The portable ZIP contains the app executable and a short readme. Windows must have the Microsoft Edge WebView2 Runtime installed. Application data and the SQLite database are stored in the current Windows user profile; the ZIP is not a self-contained data package.
 
@@ -104,14 +111,16 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for component responsibilities 
 
 ## Publishing a release
 
-The release workflow is tag-triggered and creates a draft release. Before a release:
+The release workflow is tag-triggered and creates a draft release. The approved versioning and publishing procedure is:
 
-1. Update the version consistently in `package.json`, `src-tauri/Cargo.toml`, and `src-tauri/tauri.conf.json`.
-2. Update `CHANGELOG.md` and run the validation commands above.
-3. Push the version tag, for example `v0.1.1`, to the configured GitHub remote.
-4. Review the draft release and its installer, portable ZIP, and checksum file; publish the draft when ready.
+1. Update `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, and `src-tauri/tauri.conf.json` to the same semantic version.
+2. Add the matching section to `CHANGELOG.md`.
+3. Commit the release preparation changes with a conventional commit, for example `chore(release): prepare v0.1.2`.
+4. Run the validation commands above and verify the Windows build.
+5. Create and push an annotated semantic tag, for example `git tag -a v0.1.2 -m "Repository Watcher v0.1.2"; git push origin v0.1.2`.
+6. Wait for the release workflow, inspect the draft release and checksums, then publish it from GitHub.
 
-The repository URL is not embedded here because it depends on where this source checkout is published.
+Use only `vMAJOR.MINOR.PATCH` tags for product releases. Validation, branch, or build identifiers do not belong in release tags.
 
 ## License
 
