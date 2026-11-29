@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Check, Folder, KeyRound, LoaderCircle, MonitorCog, ShieldCheck, Trash2 } from "lucide-react";
+import { Check, Folder, LoaderCircle, MonitorCog, ShieldCheck, Trash2, Github, ExternalLink } from "lucide-react";
 import { enable, disable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { native } from "../lib/native";
 import { useTranslation } from "react-i18next";
@@ -24,6 +24,7 @@ export function SettingsPanel({ directory, token, language, onChangeLanguage, on
   const [savingToken, setSavingToken] = useState(false);
   const [savingAutoStart, setSavingAutoStart] = useState(false);
   const [message, setMessage] = useState("");
+  const [githubAccount, setGithubAccount] = useState<{ login: string; avatarUrl: string | null; htmlUrl: string } | null>(null);
 
   useEffect(() => {
     setPath(directory);
@@ -33,6 +34,11 @@ export function SettingsPanel({ directory, token, language, onChangeLanguage, on
   useEffect(() => {
     isEnabled().then(setAutoStart).catch(() => setAutoStart(false));
   }, []);
+
+  useEffect(() => {
+    if (!token) { setGithubAccount(null); return; }
+    native.validateGithubToken(token).then(setGithubAccount).catch(() => setGithubAccount(null));
+  }, [token]);
 
   const choosePath = async () => {
     const selected = await native.chooseDirectory(path || undefined);
@@ -54,7 +60,14 @@ export function SettingsPanel({ directory, token, language, onChangeLanguage, on
     setSavingToken(true);
     setMessage("");
     try {
-      await onSaveToken(remove ? null : githubToken.trim() || null);
+      if (!remove) {
+        const account = await native.validateGithubToken(githubToken.trim());
+        await onSaveToken(githubToken.trim());
+        setGithubAccount(account);
+      } else {
+        await onSaveToken(null);
+        setGithubAccount(null);
+      }
       if (remove) setGithubToken("");
       setMessage(remove ? t("settings.tokenRemoved") : t("settings.tokenSaved"));
     } catch (error) {
@@ -118,9 +131,14 @@ export function SettingsPanel({ directory, token, language, onChangeLanguage, on
         <div className="field-help">{t("settings.existingRepos")}</div>
       </section>
 
-      <section className="settings-section">
-        <div className="settings-section-title"><KeyRound size={18} /><div><h3>{t("settings.github")}</h3><p>{t("settings.githubDescription")}</p></div></div>
-        <label className="field-label" htmlFor="github-token">{t("settings.personalAccessToken")}</label>
+      <section className="settings-section github-connect-section">
+        <div className="settings-section-title"><Github size={18} /><div><h3>{t("settings.github")}</h3><p>{t("settings.githubDescription")}</p></div></div>
+        {token && githubAccount ? <div className="github-connected-account">
+          {githubAccount.avatarUrl ? <img src={githubAccount.avatarUrl} alt="" /> : <span className="github-connected-icon"><Github size={17} /></span>}
+          <div><strong>{githubAccount.login}</strong><span>{t("settings.githubConnected")}</span></div>
+          <a href={githubAccount.htmlUrl} onClick={(event) => { event.preventDefault(); void native.openUrl(githubAccount.htmlUrl); }} aria-label={githubAccount.login}><ExternalLink size={15} /></a>
+        </div> : <div className="github-connect-intro"><strong>{t("settings.githubSignInTitle")}</strong><p>{t("settings.githubSignInDescription")}</p></div>}
+        <label className="field-label" htmlFor="github-token">{token ? t("settings.replaceToken") : t("settings.personalAccessToken")}</label>
         <div className="token-row">
           <input id="github-token" type="password" autoComplete="new-password" placeholder="github_pat_..." value={githubToken} onChange={(event) => setGithubToken(event.target.value)} />
           <button className="button-primary" onClick={() => saveToken()} disabled={savingToken || !githubToken.trim()}>{savingToken ? <LoaderCircle className="spin" size={15} /> : <ShieldCheck size={15} />} {t("settings.saveToken")}</button>

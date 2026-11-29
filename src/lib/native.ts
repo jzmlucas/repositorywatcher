@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
-import { openPath, openUrl } from "@tauri-apps/plugin-opener";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   isPermissionGranted,
   requestPermission,
@@ -25,12 +25,13 @@ export const native = {
   detectVersion: (path: string) => invoke<string | null>("detect_local_version", { path }),
   defaultDownloadDirectory: () => invoke<string>("get_default_download_directory"),
   getGithubToken: () => invoke<string | null>("get_github_token"),
+  validateGithubToken: (token: string) => invoke<{ login: string; avatarUrl: string | null; htmlUrl: string }>("validate_github_token", { token }),
   setGithubToken: (token: string | null) => invoke<void>("set_github_token", { token }),
   chooseDirectory: async (defaultPath?: string) => {
     const selected = await open({ directory: true, multiple: false, defaultPath });
     return typeof selected === "string" ? selected : null;
   },
-  openPath: (path: string) => openPath(path),
+  openPath: (path: string) => invoke<void>("open_path", { path }),
   openUrl: (url: string) => openUrl(url),
   notify: async (title: string, body: string) => {
     let granted = await isPermissionGranted();

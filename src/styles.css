@@ -241,6 +241,16 @@ kbd { border: 1px solid #30363d; border-radius: 4px; padding: 1px 4px; color: #6
 .token-row { display: flex; align-items: center; gap: 8px; }
 .token-row input { height: 35px; flex: 1; min-width: 0; border: 1px solid #30363d; border-radius: 6px; padding: 0 10px; color: #e6edf3; background: #0d1117; font-family: Consolas, "Cascadia Code", monospace; font-size: 10px; }
 .token-row input:focus { border-color: #2f81f7; outline: none; }
+.github-connect-intro { margin: 4px 0 16px; padding: 14px 15px; border: 1px solid #30363d; border-radius: 7px; background: #0d1117; }
+.github-connect-intro strong { color: #e6edf3; font-size: 12px; }
+.github-connect-intro p { margin: 6px 0 0; color: #8b949e; font-size: 11px; line-height: 1.6; }
+.github-connected-account { display: flex; align-items: center; gap: 11px; margin: 3px 0 16px; padding: 11px 13px; border: 1px solid #238636; border-radius: 7px; background: #0d1117; }
+.github-connected-account > img, .github-connected-icon { display: grid; width: 34px; height: 34px; place-items: center; border-radius: 50%; background: #21262d; }
+.github-connected-account > img { object-fit: cover; }
+.github-connected-account > div { display: grid; gap: 3px; flex: 1; }
+.github-connected-account strong { color: #e6edf3; font-size: 12px; }
+.github-connected-account span { color: #3fb950; font-size: 10px; }
+.github-connected-account a { display: grid; place-items: center; color: #8b949e; }
 .danger-icon { color: #f85149; border-color: #30363d; }
 .secure-note { display: flex; align-items: center; gap: 7px; margin-top: 11px; color: #3fb950; font-size: 9px; }
 .toggle-row { display: flex; align-items: center; justify-content: space-between; gap: 20px; }

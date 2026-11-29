@@ -36,6 +36,21 @@ struct ApiOwner {
     avatar_url: Option<String>,
 }
 
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct GithubAccount {
+    login: String,
+    avatar_url: Option<String>,
+    html_url: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct ApiGithubAccount {
+    login: String,
+    avatar_url: Option<String>,
+    html_url: String,
+}
+
 #[derive(Debug, Deserialize)]
 struct ApiRepository {
     name: String,
@@ -194,11 +209,24 @@ async fn github_get<T: DeserializeOwned>(url: String, token: Option<String>) -> 
     let status = response.status();
     if !status.is_success() {
         let remaining = response.headers().get("x-ratelimit-remaining").and_then(|v| v.to_str().ok()).unwrap_or("?").to_string();
+        if status == StatusCode::FORBIDDEN && remaining == "0" {
+            return Err("Limite da API do GitHub atingido. Conecte sua conta nas Configurações para continuar com o limite autenticado.".to_string());
+        }
         let body = response.text().await.unwrap_or_default();
         let detail: String = body.chars().take(220).collect();
         return Err(format!("GitHub API retornou {status} (requisições restantes: {remaining}). {detail}"));
     }
     response.json::<T>().await.map_err(|e| format!("Resposta inesperada da API do GitHub: {e}"))
+}
+
+#[tauri::command]
+async fn validate_github_token(token: String) -> Result<GithubAccount, String> {
+    let token = token.trim();
+    if token.is_empty() {
+        return Err("Informe um token do GitHub.".to_string());
+    }
+    let account: ApiGithubAccount = github_get("https://api.github.com/user".to_string(), Some(token.to_string())).await?;
+    Ok(GithubAccount { login: account.login, avatar_url: account.avatar_url, html_url: account.html_url })
 }
 
 async fn github_get_optional<T: DeserializeOwned>(url: String, token: Option<String>) -> Result<Option<T>, String> {
@@ -450,6 +478,24 @@ async fn get_directory_size(path: String) -> Result<u64, String> {
 
 fn detect_local_version_inner(path: String) -> Result<Option<String>, String> {
     let root = Path::new(&path);
+    // For this app, the desktop release version is authoritative. The root
+    // package.json is the frontend workspace manifest and can lag behind it.
+    for manifest in [root.join("src-tauri/Cargo.toml"), root.join("Cargo.toml")] {
+        if let Ok(contents) = fs::read_to_string(manifest) {
+            if let Ok(value) = contents.parse::<toml::Value>() {
+                if value.get("package").and_then(|package| package.get("name"))
+                    .and_then(toml::Value::as_str) == Some("repository-watcher")
+                {
+                    if let Some(version) = value.get("package").and_then(|package| package.get("version"))
+                        .and_then(toml::Value::as_str)
+                    {
+                        return Ok(Some(version.to_string()));
+                    }
+                }
+            }
+        }
+    }
+
     let package_json = root.join("package.json");
     if package_json.exists() {
         if let Ok(contents) = fs::read_to_string(package_json) {
@@ -496,6 +542,28 @@ async fn detect_local_version(path: String) -> Result<Option<String>, String> {
     tauri::async_runtime::spawn_blocking(move || detect_local_version_inner(path))
         .await
         .map_err(|e| format!("A detecção de versão foi interrompida: {e}"))?
+}
+
+#[tauri::command]
+fn open_path(path: String) -> Result<(), String> {
+    let target = Path::new(&path);
+    if !target.exists() || !target.is_dir() {
+        return Err(format!("A pasta não existe ou não está acessível: {path}"));
+    }
+
+    #[cfg(windows)]
+    {
+        std::process::Command::new("explorer.exe")
+            .arg(target)
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| format!("Não foi possível abrir a pasta no Explorador de Arquivos: {error}"))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = target;
+        Err("Abrir uma pasta local está disponível apenas no Windows.".to_string())
+    }
 }
 
 #[tauri::command]
@@ -588,8 +656,10 @@ pub fn run() {
             get_directory_size,
             detect_local_version,
             get_default_download_directory,
+            open_path,
             get_github_token,
-            set_github_token
+            set_github_token,
+            validate_github_token
         ])
         .setup(|app| {
             setup_tray(app)?;

@@ -673,9 +673,8 @@ export default function App() {
     setToken(value);
   };
 
-  const openRepositoryFolder = async (repository: Repository) => {
-    if (!repository.local_path) return;
-    try { await native.openPath(repository.local_path); }
+  const openRepositoryFolder = async (_repository: Repository) => {
+    try { await native.openPath(directory); }
     catch (error) { notifyToast("error", t("toast.openFolderFailed"), String(error)); }
   };
 
